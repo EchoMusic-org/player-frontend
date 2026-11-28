@@ -87,3 +87,16 @@ html.app-background-transparent:has(body.epf-transparent-bg)::before {
   background: rgba(255, 255, 255, 0.14);
   color: #ffffff;
 }
+/* ===== 壁纸窗口「仅歌词」（index.js 在壁纸窗口挂 body.epf-wallpaper-lyric） ===== */
+/* 容器与 iframe 让出背景，透出系统桌面壁纸与宿主压暗/粒子层 */
+body.epf-wallpaper-lyric .epf-bridge-page,
+body.epf-wallpaper-lyric .epf-bridge-frame {
+  background: transparent;
+}
+/* 宿主只在插件明确声明「我能自己画歌词」时才挂 body.wallpaper-plugin-lyrics；
+   没声明 / 声明失败 / 3 秒超时都不挂，壁纸自动回落到宿主歌词。 */
+/* 壁纸是画面层，不要拖拽条和关闭入口 */
+body.epf-wallpaper .epf-bridge-drag-strip,
+body.epf-wallpaper .epf-bridge-close {
+  display: none !important;
+}

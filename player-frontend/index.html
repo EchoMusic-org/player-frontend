@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>EchoMusic Player</title>
 <meta name="referrer" content="no-referrer">
+<script src="js/wallpaper-frame-gate.js"></script>
 <script src="vendor/three.r128.min.js"></script>
 <script src="vendor/gsap.min.js"></script>
 <link rel="stylesheet" href="index.css">
@@ -394,5 +395,28 @@
 
 <script src="vendor/sonic-topography-preset.js"></script>
 <script src="js/index-loader.js"></script>
+<script>
+  /* 壁纸窗口：宿主桥接消息决定「仅歌词 / 跟随播放页」，此处只切类名，不改插件原有逻辑 */
+  (function () {
+    function apply(mode) {
+      var root = document.documentElement
+      var lyric = mode === 'lyric'
+      root.classList.toggle('epf-wallpaper-lyric', lyric)
+      root.classList.toggle('epf-wallpaper-follow', mode === 'follow')
+      if (document.body) {
+        document.body.classList.toggle('epf-wallpaper-lyric', lyric)
+        document.body.classList.toggle('epf-wallpaper-follow', mode === 'follow')
+      }
+    }
+    window.addEventListener('message', function (event) {
+      var data = event && event.data
+      if (!data || typeof data !== 'object' || data.source !== 'echo-player-frontend-parent') return
+      if (data.type !== 'echo-player-frontend:wallpaper-view') return
+      apply(data.payload && data.payload.mode)
+    })
+    /* 外部壁纸引擎以 ?wallpaper=1 打开时默认仅歌词 */
+    if (String(location.search || '').indexOf('wallpaper=1') !== -1) apply('lyric')
+  })()
+</script>
 </body>
 </html>
