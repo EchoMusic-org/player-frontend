@@ -1686,30 +1686,8 @@ function setRange(id, value) {
 }
 // 刷新开发中锁定功能的控件状态。
 function updateDevelopmentFxControls() {
-  [
-    ['wallpaperMode', 't-wallpaperMode', wallpaperModeHintText()]
-  ].forEach(function(item){
-    // 当前功能是否被开发锁锁定。
-    var locked = isDevelopmentLockedFx(item[0]);
-    // 对应开关节点。
-    var el = document.getElementById(item[1]);
-    if (!el) return;
-    if (item[0] === 'wallpaperMode') {
-      el.classList.remove('dev-locked', 'on');
-      el.removeAttribute('aria-disabled');
-      el.title = wallpaperModeHintText();
-      return;
-    }
-    el.classList.toggle('dev-locked', locked);
-    if (locked) {
-      el.classList.remove('on');
-      el.setAttribute('aria-disabled', 'true');
-      el.title = '开发中，暂不可用';
-    } else {
-      el.removeAttribute('aria-disabled');
-      el.title = item[2];
-    }
-  });
+  // 壁纸模式开关反映宿主动态壁纸开关状态，不再作为提示项强制关闭。
+  syncHostWallpaperToggle();
   [
     ['wallpaperMode', 'fx-wallpaperopacity']
   ].forEach(function(item){
@@ -1839,9 +1817,8 @@ function updateFxInputs() {
   document.getElementById('t-bloom').classList.toggle('on', fx.bloom);
   // 边缘深度开关。
   document.getElementById('t-edge').classList.toggle('on', fx.edge);
-  // 壁纸模式开关。
-  var wallpaperModeToggle = document.getElementById('t-wallpaperMode');
-  if (wallpaperModeToggle) wallpaperModeToggle.classList.toggle('on', fx.wallpaperMode);
+  // 壁纸模式开关跟随宿主壁纸开关状态。
+  syncHostWallpaperToggle();
   // 后台保持运行兼容开关。
   var liveBackgroundKeepToggle = document.getElementById('t-liveBackgroundKeep');
   if (liveBackgroundKeepToggle) liveBackgroundKeepToggle.classList.toggle('on', fx.liveBackgroundKeep === true);
@@ -2475,7 +2452,7 @@ function bindFxPanel() {
 // 切换布尔型视觉功能开关。
 function toggleFx(key) {
   if (key === 'wallpaperMode') {
-    showWallpaperModeHint();
+    toggleHostWallpaperMode();
     return;
   }
   if (isDevelopmentLockedFx(key)) {

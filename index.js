@@ -623,6 +623,33 @@ async function executeHostAction(ctx, action, payload = {}) {
   const rawTrack = currentRawTrack(ctx)
 
   try {
+    // 宿主壁纸开关只控制本机动态壁纸，与插件对外提供网页的 HTTP 监听互不影响。
+    if (normalizedAction === 'wallpaper-get-state') {
+      const api = window.electron?.wallpaper
+      if (typeof api?.getState !== 'function') {
+        return { ok: false, error: '当前宿主不支持动态壁纸开关' }
+      }
+      const state = await api.getState()
+      return {
+        ok: true,
+        enabled: Boolean(state?.enabled),
+        supported: state?.supported !== false,
+      }
+    }
+
+    if (normalizedAction === 'wallpaper-set-enabled') {
+      const api = window.electron?.wallpaper
+      if (typeof api?.setEnabled !== 'function') {
+        return { ok: false, error: '当前宿主不支持动态壁纸开关' }
+      }
+      const state = await api.setEnabled(payload?.enabled === true)
+      return {
+        ok: true,
+        enabled: Boolean(state?.enabled),
+        supported: state?.supported !== false,
+      }
+    }
+
     if (normalizedAction === 'favorite-status') {
       return {
         favorite: readFavoriteState(ctx),
@@ -1323,6 +1350,7 @@ function createPlayerFrame(ctx, closeOverlay, storageBridge) {
       // 壁纸窗口适配：宿主壁纸设置（仅歌词 / 跟随播放页）下发给 iframe，并在宿主容器上打标记。
       let wallpaperMode = 'follow'
       let stopWallpaperWatch = null
+      let stopWallpaperEnabledWatch = null
       // 宿主切换「仅歌词 / 跟随播放页」时会派发 DOM 事件询问，收到就地回话。
       let stopHostModeListen = null
       // 插件库变更订阅与去抖计时器（壁纸窗口用它同步主窗口改过的设置）。
@@ -2203,6 +2231,17 @@ function createPlayerFrame(ctx, closeOverlay, storageBridge) {
         startPositionHeartbeat()
         bindHostControlsRefresh()
 
+        // 把宿主动态壁纸开关状态同步给 iframe 里的「壁纸模式」开关，外部改动也能实时跟随。
+        const wallpaperControlApi = window.electron?.wallpaper
+        if (typeof wallpaperControlApi?.onStateChange === 'function') {
+          stopWallpaperEnabledWatch = wallpaperControlApi.onStateChange((state) => {
+            postToFrame({
+              type: 'echo-player-frontend:wallpaper-state',
+              payload: { enabled: Boolean(state?.enabled) },
+            })
+          })
+        }
+
         try {
           // 订阅宿主音频频谱并转发给 iframe，用于驱动可视化；失败时静默降级为无频谱。
           spectrumDispose = ctx.audio.spectrum.subscribe(
@@ -2248,6 +2287,10 @@ function createPlayerFrame(ctx, closeOverlay, storageBridge) {
         if (stopHostModeListen) {
           stopHostModeListen()
           stopHostModeListen = null
+        }
+        if (stopWallpaperEnabledWatch) {
+          stopWallpaperEnabledWatch()
+          stopWallpaperEnabledWatch = null
         }
         if (stopStorageChangeWatch) {
           stopStorageChangeWatch()
@@ -2318,6 +2361,19 @@ function createPlayerFrame(ctx, closeOverlay, storageBridge) {
                     ready = true
                     if (isWallpaperWindow()) applyWallpaperMode(wallpaperMode)
                     pushSnapshot(true)
+                    // iframe 每次加载完成后补发一次当前壁纸开关状态，避免初始化时序竞争。
+                    const api = window.electron?.wallpaper
+                    if (typeof api?.getState === 'function') {
+                      void api.getState().then(
+                        (state) => {
+                          postToFrame({
+                            type: 'echo-player-frontend:wallpaper-state',
+                            payload: { enabled: Boolean(state?.enabled) },
+                          })
+                        },
+                        () => {},
+                      )
+                    }
                   },
                 })
               : renderLoading(),

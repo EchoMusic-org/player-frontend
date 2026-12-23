@@ -1735,6 +1735,8 @@ async function loadHostPersistentStorage() {
       if (initPayload.windowBackground) {
         applyWindowBackgroundState(initPayload.windowBackground);
       }
+      // 主动同步一次宿主壁纸开关状态，后续由宿主推送实时更新。
+      if (typeof refreshHostWallpaperState === 'function') refreshHostWallpaperState();
       // 宿主平台信息已就绪，刷新 mac 平台标记，保证返回按钮避让位置准确。
       syncMacPlatformClass();
       applyAppearancePayload(initPayload.appearance);
@@ -1749,6 +1751,9 @@ async function loadHostPersistentStorage() {
       // 宿主窗口能力变更（缩放/全屏等导致原生按钮预留宽度变化），刷新并重装窗口控制按钮。
       bridgeHostControls = Object.assign(bridgeHostControls, data.payload || {});
       installWindowControls();
+    } else if (data.type === 'echo-player-frontend:wallpaper-state') {
+      // 宿主壁纸开关状态推送，实时更新「壁纸模式」开关。
+      applyHostWallpaperState(data.payload && data.payload.enabled);
     } else if (data.type === 'echo-player-frontend:snapshot') {
       // 完整快照同步当前歌曲、队列、音量和播放状态。
       applySnapshot(data.payload);

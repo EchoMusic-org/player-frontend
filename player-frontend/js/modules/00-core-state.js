@@ -753,23 +753,67 @@ function packagedDefaultLyricLayoutRaw() {
   return clonePackagedDefaultFxSnapshot();
 }
 // 开发期锁定的视觉字段；锁定字段会在读取存档后被强制归一化。
-var DEVELOPMENT_LOCKED_FX = {
-  // 壁纸模式只允许外部壁纸引擎页面启用，不允许被主程序存档重新开启。
-  wallpaperMode: true
-};
-// 壁纸引擎需要添加的本机网页地址。
+var DEVELOPMENT_LOCKED_FX = {};
+// 壁纸引擎需要添加的本机网页地址；外部壁纸引擎的 HTTP 监听与入口保持不变。
 var WALLPAPER_ENGINE_URL = 'http://127.0.0.1:17196';
-// 壁纸模式入口只提供外部使用提示，不切换主程序状态。
+// 「壁纸模式」开关直接控制宿主动态壁纸开关，状态独立保存，不写入本页布局存档。
+var hostWallpaperEnabled = false;
+var hostWallpaperBusy = false;
 function wallpaperModeHintText() {
-  return '请在壁纸引擎中添加 ' + WALLPAPER_ENGINE_URL + ' 即可使用壁纸模式';
+  return '开启或关闭宿主动态歌词壁纸';
 }
-// 显示壁纸模式外部接入提示，并保持开关处于关闭态。
-function showWallpaperModeHint() {
-  normalizeDevelopmentLockedFxState();
-  // 壁纸入口是提示按钮，不能表现为已开启。
+// 同步壁纸模式开关的 UI 表现。
+function syncHostWallpaperToggle() {
   var toggle = document.getElementById('t-wallpaperMode');
-  if (toggle) toggle.classList.remove('on');
-  showToast(wallpaperModeHintText());
+  if (!toggle) return;
+  toggle.classList.toggle('on', hostWallpaperEnabled);
+  toggle.setAttribute('aria-pressed', hostWallpaperEnabled ? 'true' : 'false');
+  toggle.title = wallpaperModeHintText();
+}
+// 应用宿主下发的壁纸开关状态。
+function applyHostWallpaperState(enabled) {
+  hostWallpaperEnabled = enabled === true;
+  // 本页布局不随宿主壁纸开关改变，仅更新开关显示。
+  fx.wallpaperMode = false;
+  syncHostWallpaperToggle();
+}
+// 主动向宿主拉取一次当前壁纸开关状态。
+function refreshHostWallpaperState() {
+  if (typeof requestHostBridge !== 'function') return Promise.resolve();
+  return requestHostBridge('echo-player-frontend:host-request', {
+    action: 'wallpaper-get-state'
+  }).then(function(data){
+    var result = data && data.result;
+    if (result && result.ok !== false) applyHostWallpaperState(result.enabled);
+  }).catch(function(){});
+}
+// 请求宿主切换壁纸开关，结果以宿主返回状态为准。
+function toggleHostWallpaperMode() {
+  if (hostWallpaperBusy) return;
+  if (typeof requestHostBridge !== 'function') {
+    if (typeof showToast === 'function') showToast('当前宿主不支持动态壁纸开关');
+    return;
+  }
+  hostWallpaperBusy = true;
+  requestHostBridge('echo-player-frontend:host-request', {
+    action: 'wallpaper-set-enabled',
+    payload: { enabled: !hostWallpaperEnabled }
+  }).then(function(data){
+    hostWallpaperBusy = false;
+    var result = data && data.result;
+    if (result && result.ok !== false) {
+      applyHostWallpaperState(result.enabled);
+    } else {
+      syncHostWallpaperToggle();
+      if (typeof showToast === 'function') showToast((result && result.error) || '切换壁纸开关失败');
+    }
+  }).catch(function(err){
+    hostWallpaperBusy = false;
+    syncHostWallpaperToggle();
+    if (typeof showToast === 'function') {
+      showToast('切换壁纸开关失败：' + (err && err.message ? err.message : String(err)));
+    }
+  });
 }
 // 判断某个视觉字段是否被开发锁强制接管。
 function isDevelopmentLockedFx(key) {
@@ -779,7 +823,7 @@ function isDevelopmentLockedFx(key) {
 function normalizeDevelopmentLockedFxState() {
   // fx 尚未初始化时直接跳过，避免启动顺序中的空引用。
   if (!fx) return;
-  // 壁纸模式在当前桥接播放器中固定关闭。
+  // 本页存档中的壁纸布局标记保持关闭，壁纸开关状态由宿主状态决定。
   fx.wallpaperMode = false;
 }
 // 归一化歌词时间矫正，限制在正负 10 秒并吸附到 0.1 秒。
