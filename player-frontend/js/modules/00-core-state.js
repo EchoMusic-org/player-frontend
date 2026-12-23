@@ -191,7 +191,7 @@ var VISUAL_PRESET_SCHEMA = 'skull-preset-v2';
 // 默认播放视觉预设索引。
 var DEFAULT_PLAYBACK_VISUAL_PRESET = 0;
 // 最大可用视觉预设索引，所有外部输入都会被限制到这个范围。
-var MAX_VISUAL_PRESET_INDEX = 7;
+var MAX_VISUAL_PRESET_INDEX = 8;
 // 底部控制条自动隐藏偏好的数据库偏好键名。
 var CONTROLS_AUTO_HIDE_STORE_KEY = 'mineradio-controls-auto-hide-v1';
 // 自由相机配置在 state:v1 中的字段名。
@@ -461,7 +461,7 @@ var DEFAULT_LYRIC_FILTER_REGEX = '^([^：]*)：.*$|^([^:]*):.*$|^([^翻唱]*)翻
 // 用户可调视觉参数的默认值。fx 会在此基础上叠加本地存档，并在控制台、shader 和布局逻辑之间共享。
 var fxDefaults = {
   // 默认视觉预设索引，启动时会根据存档覆盖。
-  preset: DEFAULT_PLAYBACK_VISUAL_PRESET,            // 0=专辑封面，1=滚筒，2=星球，3=虚空，4=唱片，5=星河，6=安魂，7=音域回响
+  preset: DEFAULT_PLAYBACK_VISUAL_PRESET,            // 0=专辑封面，1=滚筒，2=星球，3=虚空，4=唱片，5=星河，6=安魂，7=音域回响，8=圣诞星河
   // 主视觉强度，作为低频、中频、高频映射到 shader 时的总倍率。
   intensity: 0.85,
   // 电影镜头震动幅度，影响节拍镜头和相机动态。

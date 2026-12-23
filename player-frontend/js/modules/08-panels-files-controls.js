@@ -272,6 +272,7 @@ var presetMeta = [
   { name: '星河', desc: '壁纸粒子 · 音乐律动' },
   { name: '安魂', desc: '骷髅·YUI7W', descHtml: '骷髅·<span class="pc-yui7w">YUI7W</span>' },
   { name: '音域回响', desc: 'Sonic Topography · 3D 地形' },
+  { name: '圣诞星河', desc: '圣诞树 · 星环烟花' },
 ];
 // 视觉预设卡片对应的 SVG 图标片段。
 var presetIcons = [
@@ -283,9 +284,10 @@ var presetIcons = [
   '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 15c2.2-4.4 4.4-4.4 6.6 0s4.4 4.4 6.6 0S20.6 10.6 23 15"/><path d="M3 9c2.2 2.2 4.4 2.2 6.6 0s4.4-2.2 6.6 0S20.6 11.2 23 9"/><circle cx="12" cy="12" r="1.7" fill="currentColor"/></svg>',
   '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.2h4v6.2h4.2v3.8H14v7.6h-4v-7.6H5.8V9.4H10z"/></svg>',
   '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M2 12 L22 12 M12 2 L12 22 M6 6 L18 18 M6 18 L18 6" stroke-opacity="0.3"/><circle cx="12" cy="12" r="8" stroke-dasharray="3 3"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>',
+  '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5l4.5 5.5h-2.5l4 5h-3v3h-6v-3h-3l4-5H7.5L12 2.5z"/><path d="M12 16v4.5M8 20.5h8"/></svg>',
 ];
 // 控制台预设卡片展示顺序。
-var presetDisplayOrder = [0, 6, 5, 4, 2, 1, 3, 7];
+var presetDisplayOrder = [0, 6, 5, 4, 2, 1, 3, 7, 8];
 // 歌词颜色预设列表。
 var lyricColorPresets = [
   { name:'雾蓝', color:'#a9b8c8' },
@@ -1616,6 +1618,7 @@ function setPreset(p, opts) {
   if (p === SKULL_PRESET_INDEX) loadSkullParticleAsset();
   if (changed) {
     if (typeof MineradioSonicTopography !== 'undefined' && MineradioSonicTopography.onPresetChange) MineradioSonicTopography.onPresetChange(prev, p, { fx: fx, scene: scene });
+    if (typeof MineradioChristmasStarRiver !== 'undefined' && MineradioChristmasStarRiver.onPresetChange) MineradioChristmasStarRiver.onPresetChange(prev, p, { fx: fx, scene: scene });
   }
   uniforms.uPreset.value = p;
   refreshPresetGrid();

@@ -974,6 +974,8 @@ function destroyFloatLayer() {
 // 骷髅粒子预设在 fx.preset 中的索引。
 var SKULL_PRESET_INDEX = 6;
 var SONIC_TOPGRAPHY_INDEX = 7;
+// 圣诞星河预设在 fx.preset 中的索引。
+var CHRISTMAS_STAR_RIVER_INDEX = 8;
 
 // 骷髅模型的基础 X 轴俯仰角。
 var SKULL_MODEL_BASE_ROTATION_X = -0.26;

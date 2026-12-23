@@ -33,6 +33,12 @@ var mainLoopErrorReported = false;
 var visualStepErrorReported = {};
 // 音域预设音频帧：模块级单对象反复覆写，避免每帧新建 13 字段字面量（预设未激活时不构建）
 var sonicAudioFrame = { subBass: 0, bass: 0, lowMid: 0, mid: 0, highMid: 0, presence: 0, brilliance: 0, air: 0, kickEnvelope: 0, energy: 0, treble: 0, beat: 0 };
+// 圣诞星河预设帧上下文：模块级复用对象，避免每帧分配新对象
+var christmasAudioFrame = { bass: 0, energy: 0, beat: 0 };
+var christmasLyricsFrame = { lines: null, key: '', time: 0, duration: 0, playing: false, trackId: '' };
+var christmasUpdateCtx = { fx: null, audio: christmasAudioFrame, lyrics: christmasLyricsFrame };
+var christmasLastLinesRef = null;
+var christmasLastLyricsKey = '';
 // 缩略封面节点缓存与上次缩放值：每帧省掉 getElementById 与重复样式写入
 var thumbCoverEl = null;
 var lastThumbScale = 1;
@@ -359,7 +365,9 @@ function animate() {
   var skullPresetActive = fx && fx.preset === SKULL_PRESET_INDEX;
   // 音域预设是否激活。
   var sonicPresetActive = fx && fx.preset === SONIC_TOPGRAPHY_INDEX;
-  var hideDefaultParticles = skullPresetActive || sonicPresetActive;
+  // 圣诞星河预设是否激活。
+  var christmasPresetActive = fx && fx.preset === CHRISTMAS_STAR_RIVER_INDEX;
+  var hideDefaultParticles = skullPresetActive || sonicPresetActive || christmasPresetActive;
   // 骷髅/音域预设接管主粒子层时隐藏普通封面粒子。
   particles.visible = !hideDefaultParticles;
   if (bloomParticles) bloomParticles.visible = !hideDefaultParticles && fx.bloom && fx.bloomStrength > 0.01;
@@ -391,6 +399,29 @@ function animate() {
     sonicAudioFrame.kickEnvelope = beatPulse; sonicAudioFrame.energy = audioEnergy;
     sonicAudioFrame.treble = treble; sonicAudioFrame.beat = beatPulse;
     safeVisualStep('sonic-topography', function(){ MineradioSonicTopography.update(dt, { fx: fx, scene: scene, audio: sonicAudioFrame }); });
+  }
+
+  // 圣诞星河预设：由独立 WebGL2 画布渲染；非激活态也调用一次以便其内部完成延迟清理。
+  if (typeof MineradioChristmasStarRiver !== 'undefined' && MineradioChristmasStarRiver.update) {
+    christmasUpdateCtx.fx = fx;
+    if (christmasPresetActive) {
+      christmasAudioFrame.bass = smoothBass;
+      christmasAudioFrame.energy = smoothEnergy;
+      christmasAudioFrame.beat = beatPulse;
+      var cLines = typeof lyricsLines !== 'undefined' && Array.isArray(lyricsLines) ? lyricsLines : null;
+      if (cLines !== christmasLastLinesRef) {
+        christmasLastLinesRef = cLines;
+        var cLast = cLines && cLines.length ? cLines[cLines.length - 1].t : 0;
+        christmasLastLyricsKey = 'lyrics:' + (cLines ? cLines.length : 0) + ':' + (cLines && cLines.length ? cLines[0].t : 0) + ':' + cLast;
+      }
+      christmasLyricsFrame.lines = cLines;
+      christmasLyricsFrame.key = christmasLastLyricsKey;
+      christmasLyricsFrame.time = typeof effectiveLyricPlaybackTime === 'function' ? effectiveLyricPlaybackTime() : (audio && isFinite(audio.currentTime) ? audio.currentTime : 0);
+      christmasLyricsFrame.duration = audio && isFinite(audio.duration) ? Number(audio.duration) || 0 : 0;
+      christmasLyricsFrame.playing = typeof playing !== 'undefined' ? !!playing : !!(audio && !audio.paused);
+      christmasLyricsFrame.trackId = christmasLastLyricsKey;
+    }
+    safeVisualStep('christmas-star-river', function(){ MineradioChristmasStarRiver.update(dt, christmasUpdateCtx); });
   }
 
   updateStageLyrics3D(dt);
