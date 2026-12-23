@@ -3243,3 +3243,32 @@ html.control-glass-svg-ok #fx-fab {
     max-height: calc(100vh - 56px);
   }
 }
+/* ===== 壁纸窗口（宿主桥接发送 echo-player-frontend:wallpaper-view，在 html 上切类） ===== */
+/* 壁纸里不出现操作栏/设置入口：两种模式一致（用户要求跟随播放页也不含操作栏） */
+html.epf-wallpaper-lyric #bottom-bar,
+html.epf-wallpaper-lyric #controls,
+html.epf-wallpaper-lyric #fx-fab,
+html.epf-wallpaper-lyric #fx-panel,
+html.epf-wallpaper-follow #bottom-bar,
+html.epf-wallpaper-follow #controls,
+html.epf-wallpaper-follow #fx-fab,
+html.epf-wallpaper-follow #fx-panel {
+  display: none !important;
+}
+/* 仅歌词：背景交给宿主壁纸窗口，隐藏插件自己的背景层（3D 动效/自定义图/专辑底色） */
+html.epf-wallpaper-lyric,
+html.epf-wallpaper-lyric body,
+html.epf-wallpaper-lyric body.echo-plugin-bridge {
+  background: transparent !important;
+}
+/* 注意：3D 歌词是画在 #canvas-container 里的 WebGL mesh，不能隐藏，
+   否则「仅歌词」就没有歌词了；只把画布底色与自定义背景层去掉，露出桌面。 */
+html.epf-wallpaper-lyric #custom-bg,
+html.epf-wallpaper-lyric #custom-bg-video,
+html.epf-wallpaper-lyric #album-bg {
+  display: none !important;
+}
+html.epf-wallpaper-lyric #canvas-container,
+html.epf-wallpaper-lyric #canvas-container canvas {
+  background: transparent !important;
+}

@@ -1253,6 +1253,18 @@ function createWallpaperWebServer(ctx, storageBridge) {
   return { start, close }
 }
 
+// 壁纸窗口判定：宿主 /wallpaper 路由会给 html/body/#app 挂 desktop-wallpaper-window，
+// 外部壁纸引擎走 ?wallpaper=1 与 #/wallpaper，两种入口都认。
+function isWallpaperWindow() {
+  if (typeof document === 'undefined') return false
+  const hashPath = String((typeof location !== 'undefined' && location.hash) || '')
+  return (
+    hashPath.includes('/wallpaper') ||
+    document.body?.classList?.contains('desktop-wallpaper-window') === true ||
+    document.documentElement?.classList?.contains('desktop-wallpaper-window') === true
+  )
+}
+
 // 创建真正承载 iframe 的覆盖层组件。组件内部维护宿主状态快照、消息桥和资源清理逻辑。
 function createPlayerFrame(ctx, closeOverlay, storageBridge) {
   const { defineComponent, h, ref, onMounted, onBeforeUnmount } = ctx.vue
@@ -1294,6 +1306,85 @@ function createPlayerFrame(ctx, closeOverlay, storageBridge) {
         )
       }
 
+      // 发一次初始化负载：iframe 收到后会重读宿主持久化状态并重放视觉预设（背景预设等）。
+      const pushInit = () => {
+        postToFrame({
+          type: 'echo-player-frontend:init',
+          payload: {
+            directEnter: true,
+            pluginVersion: String(ctx.manifest?.version || ''),
+            hostControls: buildHostControlsPayload(),
+            windowBackground: readWindowBackgroundState(),
+            appearance: buildAppearancePayload(),
+          },
+        })
+      }
+
+      // 壁纸窗口适配：宿主壁纸设置（仅歌词 / 跟随播放页）下发给 iframe，并在宿主容器上打标记。
+      let wallpaperMode = 'follow'
+      let stopWallpaperWatch = null
+      // 宿主切换「仅歌词 / 跟随播放页」时会派发 DOM 事件询问，收到就地回话。
+      let stopHostModeListen = null
+      // 插件库变更订阅与去抖计时器（壁纸窗口用它同步主窗口改过的设置）。
+      let stopStorageChangeWatch = null
+      let storageChangeTimer = null
+      // 同步时临时静音：自己发 init 引起的写入不该再触发一轮 init，否则会自激。
+      let storageChangeMutedUntil = 0
+      const applyWallpaperMode = (contentMode) => {
+        wallpaperMode = contentMode === 'lyric' ? 'lyric' : 'follow'
+        document.body.classList.toggle('epf-wallpaper-lyric', wallpaperMode === 'lyric')
+        postToFrame({
+          type: 'echo-player-frontend:wallpaper-view',
+          payload: { mode: wallpaperMode },
+        })
+        // 回话宿主：仅歌词模式下插件确实能自己画歌词（画布上的 3D 歌词）。
+        // 宿主只在收到 available 为真时才隐藏自带歌词，否则退回宿主歌词。
+        window.dispatchEvent(
+          new CustomEvent('echomusic:wallpaper-lyrics', {
+            detail: { available: wallpaperMode === 'lyric' && ready },
+          }),
+        )
+      }
+      const initWallpaperMode = () => {
+        if (!isWallpaperWindow()) return
+        const api = window.electron?.wallpaper
+        if (!api || typeof api.getState !== 'function') return
+        const read = () => {
+          Promise.resolve(api.getState())
+            .then((state) => applyWallpaperMode(state?.settings?.contentMode))
+            .catch(() => undefined)
+        }
+        read()
+        if (typeof api.onStateChange === 'function') {
+          const stop = api.onStateChange((state) => applyWallpaperMode(state?.settings?.contentMode))
+          if (typeof stop === 'function') stopWallpaperWatch = stop
+        }
+        // 宿主的插件库写入广播：另一个窗口改了设置（比如主窗口换背景预设）时，
+        // 壁纸窗口重新发一次 init，让 iframe 重读持久化状态并重放视觉预设。
+        const sqliteApi = ctx.sqlite
+        if (sqliteApi && typeof sqliteApi.onChange === 'function') {
+          stopStorageChangeWatch = sqliteApi.onChange(() => {
+            if (disposed || !ready) return
+            if (Date.now() < storageChangeMutedUntil) return
+            if (storageChangeTimer) clearTimeout(storageChangeTimer)
+            storageChangeTimer = setTimeout(() => {
+              storageChangeTimer = null
+              storageChangeMutedUntil = Date.now() + 1500
+              pushInit()
+            }, 200)
+          })
+        }
+        // 宿主每次切模式都会派发询问事件：收到就回话一次，不依赖初始化时序。
+        if (!stopHostModeListen) {
+          const onHostMode = (event) => {
+            const mode = event && event.detail ? event.detail.mode : ''
+            if (mode) applyWallpaperMode(mode)
+          }
+          window.addEventListener('echomusic:wallpaper-mode', onHostMode)
+          stopHostModeListen = () =>
+            window.removeEventListener('echomusic:wallpaper-mode', onHostMode)
+        }
+      }
       // 宿主持久化统一收敛到 SQLite 仓储，iframe 仍复用原有请求协议。
       const replyRequest = (requestId, payload) => {
         if (!requestId) return
@@ -2015,20 +2106,15 @@ function createPlayerFrame(ctx, closeOverlay, storageBridge) {
         switch (data.type) {
           case 'echo-player-frontend:ready':
             ready = true
-            postToFrame({
-              type: 'echo-player-frontend:init',
-              payload: {
-                directEnter: true,
-                pluginVersion: String(ctx.manifest?.version || ''),
-                hostControls: buildHostControlsPayload(),
-                // 窗口背景有效状态：透明背景色模式据此生成 scrim
-                windowBackground: readWindowBackgroundState(),
-                appearance: buildAppearancePayload(),
-              },
-            })
+            pushInit()
             pushSnapshot(true)
             pushLyrics(true)
             pushPosition('init')
+            // 壁纸窗口下 iframe 每次重新握手都要重发模式，避免先 ready 后改设置丢消息
+            if (isWallpaperWindow()) {
+              document.body.classList.add('epf-wallpaper-frame-ready')
+              applyWallpaperMode(wallpaperMode)
+            }
             if (lastSpectrumFrame) {
               postToFrame({
                 type: 'echo-player-frontend:spectrum',
@@ -2080,20 +2166,33 @@ function createPlayerFrame(ctx, closeOverlay, storageBridge) {
 
       // 通过宿主文件系统 API 获取插件内播放器页面地址，避免硬编码本地文件协议。
       const loadFrame = async () => {
-        const result = await ctx.fs.getFileUrl(getPluginFilePath(ctx, 'player-frontend', 'index.html'))
-        if (disposed) return
-        if (!result?.ok || !result.url) {
-          loadError.value = result?.error || '原播放器页面加载失败'
-          return
+        const target = getPluginFilePath(ctx, 'player-frontend', 'index.html')
+        try {
+          const result = await ctx.fs.getFileUrl(target)
+          if (disposed) return
+          if (!result?.ok || !result.url) {
+            loadError.value = result?.error || '原播放器页面加载失败'
+            return
+          }
+          // 壁纸窗口里要告诉插件页「这是壁纸」：子页面据此不画返回键与窗口按钮，
+          // 并按「仅歌词 / 跟随播放页」切自己的背景层。
+          const frameUrl = result.url
+          iframeSrc.value = isWallpaperWindow()
+            ? frameUrl + (frameUrl.includes('?') ? '&' : '?') + 'wallpaper=1'
+            : frameUrl
+        } catch (error) {
+          const message = error && error.message ? error.message : String(error)
+          loadError.value = '原播放器页面加载失败：' + message
         }
-        iframeSrc.value = result.url
       }
 
       onMounted(() => {
         // 挂载期间标记 body，便于全局样式处理覆盖层打开时的滚动和层级。
         document.body.classList.add('epf-overlay-open')
+        initWallpaperMode()
         window.addEventListener('message', handleMessage)
-        window.addEventListener('keydown', handleKeydown, true)
+        // 壁纸窗口是画面层，不接 ESC（否则会误关宿主歌词视图）
+        if (!isWallpaperWindow()) window.addEventListener('keydown', handleKeydown, true)
         void loadFrame()
         initLyricStoreSubscription()
         initTrackWatch()
@@ -2135,6 +2234,29 @@ function createPlayerFrame(ctx, closeOverlay, storageBridge) {
         document.body.classList.remove('epf-overlay-open')
         // 透明背景色的宿主侧联动（容器透明/主界面隐藏）随覆盖层一并还原
         document.body.classList.remove('epf-transparent-bg')
+        // 壁纸窗口模式标记与订阅随覆盖层一起还原
+        document.body.classList.remove('epf-wallpaper-lyric')
+        document.body.classList.remove('epf-wallpaper-frame-ready')
+        if (stopWallpaperWatch) {
+          try {
+            stopWallpaperWatch()
+          } catch {
+            /* 宿主订阅可能已随窗口销毁 */
+          }
+          stopWallpaperWatch = null
+        }
+        if (stopHostModeListen) {
+          stopHostModeListen()
+          stopHostModeListen = null
+        }
+        if (stopStorageChangeWatch) {
+          stopStorageChangeWatch()
+          stopStorageChangeWatch = null
+        }
+        if (storageChangeTimer) {
+          clearTimeout(storageChangeTimer)
+          storageChangeTimer = null
+        }
         window.removeEventListener('message', handleMessage)
         window.removeEventListener('keydown', handleKeydown, true)
         unbindHostControlsRefresh()
@@ -2194,6 +2316,7 @@ function createPlayerFrame(ctx, closeOverlay, storageBridge) {
                   allow: 'autoplay; fullscreen',
                   onLoad: () => {
                     ready = true
+                    if (isWallpaperWindow()) applyWallpaperMode(wallpaperMode)
                     pushSnapshot(true)
                   },
                 })
@@ -2247,9 +2370,19 @@ export function activate(ctx) {
     console.warn('[PlayerFrontendWallpaper] 壁纸服务启动异常', error)
   })
 
+  // 壁纸窗口：插件皮肤同样接管桌面画面（跟随播放页＝插件整页含背景动效，仅歌词＝只留歌词）。
+  // 这里只做标记与常开，不改插件页面本身的逻辑；退出时随 ctx.dispose 一起清掉。
+  const wallpaperWindow = isWallpaperWindow()
+  if (wallpaperWindow) {
+    document.body.classList.add('epf-wallpaper')
+    overlayOpen.value = true
+  }
+
   // 关闭覆盖层时同步关闭宿主歌词视图，避免宿主状态仍认为歌词页处于打开状态。
   const closeOverlay = () => {
     overlayOpen.value = false
+    // 壁纸窗口没有「关闭」语义，不联动宿主歌词视图
+    if (wallpaperWindow) return
     if (ctx.stores.player.isLyricViewOpen) ctx.player.toggleLyricView(false)
   }
 
@@ -2266,15 +2399,17 @@ export function activate(ctx) {
     className: 'epf-overlay-host',
   })
 
-  // 宿主歌词视图被打开时改为展示自定义覆盖层。
-  const stopLyricWatch = ctx.vue.watch(
-    () => ctx.stores.player.isLyricViewOpen,
-    (open) => {
-      if (!open) return
-      openOverlay()
-    },
-    { immediate: true, flush: 'sync' },
-  )
+  // 宿主歌词视图被打开时改为展示自定义覆盖层（壁纸窗口恒开，不参与该联动）。
+  const stopLyricWatch = wallpaperWindow
+    ? () => {}
+    : ctx.vue.watch(
+        () => ctx.stores.player.isLyricViewOpen,
+        (open) => {
+          if (!open) return
+          openOverlay()
+        },
+        { immediate: true, flush: 'sync' },
+      )
 
   // 老版本插件页面不再直接渲染，命中旧路由时回到首页并通过覆盖层打开播放器。
   const stopLegacyRouteWatch = ctx.vue.watch(
@@ -2290,6 +2425,7 @@ export function activate(ctx) {
   ctx.dispose(() => {
     stopLyricWatch()
     stopLegacyRouteWatch()
+    document.body.classList.remove('epf-wallpaper')
     closeOverlay()
     wallpaperServer.close()
     void storageBridge.close().catch((error) => {
